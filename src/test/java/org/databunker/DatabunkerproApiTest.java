@@ -148,11 +148,12 @@ public class DatabunkerproApiTest {
         );
         api.createUser(userData, null, null);
 
+        // The test tenant is not the main tenant, and only the main tenant may call this API
         Map<String, Object> result = api.getUserHTMLReport("email", email, null);
         assertNotNull(result);
-        assertEquals("ok", result.get("status"));
-        assertNotNull(result.get("html"));
-        System.out.println("Successfully generated HTML report for user: " + email);
+        assertEquals("error", result.get("status"));
+        assertEquals("Only the main tenant can use this API", result.get("message"));
+        System.out.println("HTML report refused for a non-main tenant, as expected");
     }
 
     // @Test
