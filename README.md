@@ -421,37 +421,23 @@ To run the tests use the following command:
 mvn test
 ```
 
-## Deployment
+## Releasing
 
-The project supports deployment to both GitHub Packages and JitPack.
+`main` always carries the next version with a `-SNAPSHOT` suffix, for example `1.2.1-SNAPSHOT`.
+Every push to `main` publishes that snapshot to GitHub Packages.
 
-### GitHub Packages Deployment
+To release:
 
-The project includes a GitHub Actions workflow that automatically:
-- Builds the project on push to main branch
-- Runs tests
-- Deploys to GitHub Packages when triggered
+1. Add a `### New in X.Y.Z` section to this README (optional; it becomes the release notes).
+2. Go to **Actions > Release > Run workflow**. Leave the version empty to release what `main`
+   is working towards (`1.2.1-SNAPSHOT` releases `1.2.1`), or enter one. Tick "dry run" to
+   only check and test.
+3. The workflow tests, publishes to GitHub Packages, tags `vX.Y.Z` (JitPack builds from the
+   tag) and creates the GitHub Release.
+4. Open and merge the version bump pull request linked in the run summary. It moves `main` to
+   the next snapshot and updates the install snippets above.
 
-To deploy:
-1. Go to Actions tab in your GitHub repository
-2. Select "Build java API" workflow
-3. Click "Run workflow"
-4. Set "Deploy to GitHub Packages" to true
-5. Click "Run workflow"
-
-### JitPack Deployment (Alternative)
-
-JitPack automatically builds and publishes your GitHub repository as a Maven dependency.
-
-1. **Create a Git tag** for your release:
-   ```bash
-   git tag v1.2.0
-   git push origin v1.2.0
-   ```
-
-2. **JitPack automatically builds** and publishes the package
-
-3. **Check build status** at: https://jitpack.io/#securitybunker/databunkerpro-java
+JitPack build status: https://jitpack.io/#securitybunker/databunkerpro-java
 
 ## Security
 

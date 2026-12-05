@@ -1,0 +1,148 @@
+# Releases a new version. Run it from Actions > Release > Run workflow.
+#
+# Leave "version" empty to release what main is working towards: 1.2.1-SNAPSHOT releases 1.2.1.
+# The workflow tests, publishes to GitHub Packages, tags vX.Y.Z (which JitPack builds), and
+# creates the GitHub Release. main is protected, so the next -SNAPSHOT bump is pushed as a
+# branch; the run summary links to the pull request to open for it.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 1.2.1. Empty: the current -SNAPSHOT without the suffix'
+        required: false
+        type: string
+      dry_run:
+        description: 'Check and test only; do not publish, tag or release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write   # push the tag and the bump branch, create the release
+  packages: write   # mvn deploy to GitHub Packages
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      with:
+        ref: main
+        fetch-depth: 0   # all tags, to find the previous release and check for a collision
+
+    - name: Set up JDK 11
+      uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+      with:
+        java-version: '11'
+        distribution: 'temurin'
+        cache: maven
+
+    - name: Work out the versions
+      id: v
+      env:
+        INPUT: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        CURRENT=$(mvn -q -B help:evaluate -Dexpression=project.version -DforceStdout)
+        VERSION="${INPUT:-${CURRENT%-SNAPSHOT}}"
+        if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          echo "::error::'$VERSION' is not a valid version. Use 1.2.1, with no leading v."
+          exit 1
+        fi
+        if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+          echo "::error::v$VERSION is already released. Enter a newer version."
+          exit 1
+        fi
+        PREVIOUS=$(git tag -l 'v*' --sort=-v:refname | head -1 | sed 's/^v//')
+        IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+        NEXT="$MAJOR.$MINOR.$((PATCH + 1))"
+        echo "Releasing $VERSION (previous $PREVIOUS, main moves to $NEXT-SNAPSHOT)"
+        {
+          echo "version=$VERSION"
+          echo "previous=$PREVIOUS"
+          echo "next=$NEXT"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Set the release version
+      env:
+        VERSION: ${{ steps.v.outputs.version }}
+        PREVIOUS: ${{ steps.v.outputs.previous }}
+        NEXT: ${{ steps.v.outputs.next }}
+      run: |
+        set -euo pipefail
+        mvn -q -B versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+        # README install snippets: the released version everywhere, including the local snippet
+        sed -i \
+          -e "s#<version>$PREVIOUS</version>#<version>$VERSION</version>#g" \
+          -e "s#v$PREVIOUS\b#v$VERSION#g" \
+          -e "s#<version>[0-9.]*-SNAPSHOT</version>#<version>$VERSION</version>#" \
+          -e "s#(e.g., \`v[0-9.]*\`#(e.g., \`v$NEXT\`#" \
+          README.md
+        git diff --stat
+
+    - name: Build and test
+      run: mvn -B clean package
+
+    - name: Publish to GitHub Packages
+      if: ${{ !inputs.dry_run }}
+      run: mvn -B deploy -DskipTests
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Tag and create the GitHub Release
+      if: ${{ !inputs.dry_run }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ steps.v.outputs.version }}
+      run: |
+        set -euo pipefail
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git commit -q -am "Release $VERSION"
+        git tag -a "v$VERSION" -m "Release $VERSION"
+        git push origin "v$VERSION"
+        # Notes: the README "New in X" section when there is one, else GitHub's PR list
+        awk -v ver="$VERSION" '
+          $0 == "### New in " ver { found = 1; next }
+          found && /^##/          { exit }
+          found                   { print }
+        ' README.md > notes.md
+        if [ -s notes.md ]; then
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --notes-file notes.md
+        else
+          gh release create "v$VERSION" --verify-tag --title "v$VERSION" --generate-notes
+        fi
+
+    - name: Push the next snapshot bump
+      if: ${{ !inputs.dry_run }}
+      env:
+        VERSION: ${{ steps.v.outputs.version }}
+        NEXT: ${{ steps.v.outputs.next }}
+      run: |
+        set -euo pipefail
+        BRANCH="bump-$NEXT-snapshot"
+        git checkout -q -B "$BRANCH" origin/main
+        mvn -q -B versions:set -DnewVersion="$NEXT-SNAPSHOT" -DgenerateBackupPoms=false
+        # Install snippets point at the new release; the local snippet at the next snapshot
+        git show "v$VERSION:README.md" | awk -v ver="$VERSION" -v snap="$NEXT-SNAPSHOT" '
+          /^### From Local Maven Repository/ { local = 1 }
+          local && index($0, "<version>" ver "</version>") { sub("<version>" ver "</version>", "<version>" snap "</version>"); local = 0 }
+          { print }
+        ' > README.md
+        git commit -q -am "Bump version to $NEXT-SNAPSHOT"
+        git push -q -f origin "$BRANCH"
+        URL="https://github.com/${{ github.repository }}/compare/main...$BRANCH?expand=1"
+        {
+          echo "### Released v$VERSION"
+          echo
+          echo "- GitHub Packages: published"
+          echo "- Release: https://github.com/${{ github.repository }}/releases/tag/v$VERSION"
+          echo
+          echo "**Last step:** open and merge the version bump: $URL"
+        } >> "$GITHUB_STEP_SUMMARY"
