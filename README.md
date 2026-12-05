@@ -53,7 +53,7 @@ Add the repository and dependency to your `pom.xml`:
 <dependency>
     <groupId>org.databunker</groupId>
     <artifactId>databunkerpro-java</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
 </dependency>
 ```
 
@@ -72,11 +72,11 @@ Add the JitPack repository and dependency to your `pom.xml`:
 <dependency>
     <groupId>com.github.securitybunker</groupId>
     <artifactId>databunkerpro-java</artifactId>
-    <version>v1.1.0</version>
+    <version>v1.2.0</version>
 </dependency>
 ```
 
-**Note**: Replace `v1.1.0` with your desired version tag (e.g., `v1.1.1`, `v2.0.0`, etc.)
+**Note**: Replace `v1.2.0` with your desired version tag (e.g., `v1.2.1`, `v2.0.0`, etc.)
 
 ### From Local Maven Repository
 
@@ -95,7 +95,7 @@ Then add the dependency to your `pom.xml`:
 <dependency>
     <groupId>org.databunker</groupId>
     <artifactId>databunkerpro-java</artifactId>
-    <version>1.2.0-SNAPSHOT</version>
+    <version>1.2.0</version>
 </dependency>
 ```
 
@@ -445,8 +445,8 @@ JitPack automatically builds and publishes your GitHub repository as a Maven dep
 
 1. **Create a Git tag** for your release:
    ```bash
-   git tag v1.1.0
-   git push origin v1.1.0
+   git tag v1.2.0
+   git push origin v1.2.0
    ```
 
 2. **JitPack automatically builds** and publishes the package
