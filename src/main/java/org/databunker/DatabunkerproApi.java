@@ -129,6 +129,9 @@ public class DatabunkerproApi implements AutoCloseable {
         if (xBunkerToken != null && !xBunkerToken.isEmpty()) {
             request.setHeader("X-Bunker-Token", xBunkerToken);
         }
+        if (xBunkerTenant != null && !xBunkerTenant.isEmpty()) {
+            request.setHeader("X-Bunker-Tenant", xBunkerTenant);
+        }
 
         // Set request body if needed
         if (data != null || requestMetadata != null) {
@@ -620,18 +623,19 @@ public class DatabunkerproApi implements AutoCloseable {
     }
 
     /**
-     * Gets a user file, selected by fileuuid or filename
+     * Gets a user file's metadata, selected by fileuuid, filename or tag
      *
      * @param mode            User identification mode
      * @param identity        User identifier corresponding to the mode
      * @param fileuuid        UUID of the file, or null
      * @param filename        Name of the file, or null. The newest match is returned.
-     * @param raw             When true the decrypted bytes are returned directly, or null
+     * @param tag             A tag of the file, or null. The newest match is returned.
+     * @param full            When true the content is also returned, base64-encoded in filedata
      * @param requestMetadata Optional request metadata
-     * @return The file content and metadata
+     * @return The file metadata, and the content with full
      * @throws IOException if the request fails
      */
-    public Map<String, Object> getFile(String mode, String identity, String fileuuid, String filename, Boolean raw, Map<String, Object> requestMetadata) throws IOException {
+    public Map<String, Object> getFile(String mode, String identity, String fileuuid, String filename, String tag, boolean full, Map<String, Object> requestMetadata) throws IOException {
         Map<String, Object> data = new HashMap<>();
         data.put("mode", mode);
         data.put("identity", identity);
@@ -641,14 +645,35 @@ public class DatabunkerproApi implements AutoCloseable {
         if (filename != null) {
             data.put("filename", filename);
         }
-        if (raw != null) {
-            data.put("raw", raw);
+        if (tag != null) {
+            data.put("tag", tag);
+        }
+        if (full) {
+            data.put("full", true);
         }
         return makeRequest("FileGet", data, requestMetadata);
     }
 
     public Map<String, Object> getFile(String mode, String identity, String fileuuid, Map<String, Object> requestMetadata) throws IOException {
-        return getFile(mode, identity, fileuuid, null, null, requestMetadata);
+        return getFile(mode, identity, fileuuid, null, null, false, requestMetadata);
+    }
+
+    /**
+     * Downloads a user file's decrypted content
+     *
+     * @param mode            User identification mode
+     * @param identity        User identifier corresponding to the mode
+     * @param fileuuid        UUID of the file
+     * @param requestMetadata Optional request metadata
+     * @return The file content
+     * @throws IOException if the request fails
+     */
+    public byte[] downloadFile(String mode, String identity, String fileuuid, Map<String, Object> requestMetadata) throws IOException {
+        Map<String, Object> data = new HashMap<>();
+        data.put("mode", mode);
+        data.put("identity", identity);
+        data.put("fileuuid", fileuuid);
+        return rawRequest("FileDownload", data, requestMetadata);
     }
 
     /**
@@ -676,23 +701,65 @@ public class DatabunkerproApi implements AutoCloseable {
     }
 
     /**
-     * Replaces the complete tag set on a file
+     * Adds tags to a file, keeping its existing ones
      *
      * @param mode            User identification mode
      * @param identity        User identifier corresponding to the mode
-     * @param fileuuid        UUID of the file to retag
-     * @param tags            The complete replacement tag set
+     * @param fileuuid        UUID of the file
+     * @param tags            Tags to add
      * @param requestMetadata Optional request metadata
-     * @return The normalised tag set now stored
+     * @return The file's tags after the change
      * @throws IOException if the request fails
      */
-    public Map<String, Object> replaceFileTags(String mode, String identity, String fileuuid, List<String> tags, Map<String, Object> requestMetadata) throws IOException {
+    public Map<String, Object> addFileTags(String mode, String identity, String fileuuid, List<String> tags, Map<String, Object> requestMetadata) throws IOException {
         Map<String, Object> data = new HashMap<>();
         data.put("mode", mode);
         data.put("identity", identity);
         data.put("fileuuid", fileuuid);
         data.put("tags", tags);
-        return makeRequest("FileReplaceTags", data, requestMetadata);
+        return makeRequest("FileAddTags", data, requestMetadata);
+    }
+
+    /**
+     * Removes the given tags from a file
+     *
+     * @param mode            User identification mode
+     * @param identity        User identifier corresponding to the mode
+     * @param fileuuid        UUID of the file
+     * @param tags            Tags to remove
+     * @param requestMetadata Optional request metadata
+     * @return The file's tags after the change
+     * @throws IOException if the request fails
+     */
+    public Map<String, Object> deleteFileTags(String mode, String identity, String fileuuid, List<String> tags, Map<String, Object> requestMetadata) throws IOException {
+        Map<String, Object> data = new HashMap<>();
+        data.put("mode", mode);
+        data.put("identity", identity);
+        data.put("fileuuid", fileuuid);
+        data.put("tags", tags);
+        return makeRequest("FileDeleteTags", data, requestMetadata);
+    }
+
+    /**
+     * Renames one of a file's tags
+     *
+     * @param mode            User identification mode
+     * @param identity        User identifier corresponding to the mode
+     * @param fileuuid        UUID of the file
+     * @param tag             The tag to rename
+     * @param newtag          The new tag name
+     * @param requestMetadata Optional request metadata
+     * @return The file's tags after the change
+     * @throws IOException if the request fails
+     */
+    public Map<String, Object> renameFileTag(String mode, String identity, String fileuuid, String tag, String newtag, Map<String, Object> requestMetadata) throws IOException {
+        Map<String, Object> data = new HashMap<>();
+        data.put("mode", mode);
+        data.put("identity", identity);
+        data.put("fileuuid", fileuuid);
+        data.put("tag", tag);
+        data.put("newtag", newtag);
+        return makeRequest("FileRenameTag", data, requestMetadata);
     }
 
     /**
@@ -1097,6 +1164,56 @@ public class DatabunkerproApi implements AutoCloseable {
         return makeRequest("TokenDelete", data, requestMetadata);
     }
 
+    /**
+     * Adds tags to a token, keeping its existing ones
+     *
+     * @param token           The token
+     * @param tags            Tags to add
+     * @param requestMetadata Optional request metadata
+     * @return The token's tags after the change
+     * @throws IOException if the request fails
+     */
+    public Map<String, Object> addTokenTags(String token, List<String> tags, Map<String, Object> requestMetadata) throws IOException {
+        Map<String, Object> data = new HashMap<>();
+        data.put("token", token);
+        data.put("tags", tags);
+        return makeRequest("TokenAddTags", data, requestMetadata);
+    }
+
+    /**
+     * Removes the given tags from a token
+     *
+     * @param token           The token
+     * @param tags            Tags to remove
+     * @param requestMetadata Optional request metadata
+     * @return The token's tags after the change
+     * @throws IOException if the request fails
+     */
+    public Map<String, Object> deleteTokenTags(String token, List<String> tags, Map<String, Object> requestMetadata) throws IOException {
+        Map<String, Object> data = new HashMap<>();
+        data.put("token", token);
+        data.put("tags", tags);
+        return makeRequest("TokenDeleteTags", data, requestMetadata);
+    }
+
+    /**
+     * Renames one of a token's tags
+     *
+     * @param token           The token
+     * @param tag             The tag to rename
+     * @param newtag          The new tag name
+     * @param requestMetadata Optional request metadata
+     * @return The token's tags after the change
+     * @throws IOException if the request fails
+     */
+    public Map<String, Object> renameTokenTag(String token, String tag, String newtag, Map<String, Object> requestMetadata) throws IOException {
+        Map<String, Object> data = new HashMap<>();
+        data.put("token", token);
+        data.put("tag", tag);
+        data.put("newtag", newtag);
+        return makeRequest("TokenRenameTag", data, requestMetadata);
+    }
+
     // Audit Management
     public Map<String, Object> listUserAuditEvents(String mode, String identity, int offset, int limit, Map<String, Object> requestMetadata) throws IOException {
         Map<String, Object> data = new HashMap<>();
@@ -1477,6 +1594,30 @@ public class DatabunkerproApi implements AutoCloseable {
         data.put("unlockuuid", unlockuuid);
         data.put("tokens", tokens);
         return makeRequest("BulkListTokens", data, requestMetadata);
+    }
+
+    /**
+     * Lists the tokens carrying a tag, with their values
+     *
+     * @param unlockuuid      UUID from BulkListUnlock
+     * @param tag             The tag to filter on. A single tag only.
+     * @param offset          Offset for pagination
+     * @param limit           Limit for pagination
+     * @param requestMetadata Optional request metadata
+     * @return The matching tokens under rows, and total
+     * @throws IOException if the request fails
+     */
+    public Map<String, Object> bulkListTokensByTag(String unlockuuid, String tag, int offset, int limit, Map<String, Object> requestMetadata) throws IOException {
+        Map<String, Object> data = new HashMap<>();
+        data.put("unlockuuid", unlockuuid);
+        data.put("tag", tag);
+        data.put("offset", offset);
+        data.put("limit", limit);
+        return makeRequest("BulkListTokensByTag", data, requestMetadata);
+    }
+
+    public Map<String, Object> bulkListTokensByTag(String unlockuuid, String tag, Map<String, Object> requestMetadata) throws IOException {
+        return bulkListTokensByTag(unlockuuid, tag, 0, 10, requestMetadata);
     }
 
     public Map<String, Object> bulkDeleteTokens(String unlockuuid, String[] tokens, Map<String, Object> requestMetadata) throws IOException {

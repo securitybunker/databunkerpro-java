@@ -95,7 +95,7 @@ Then add the dependency to your `pom.xml`:
 <dependency>
     <groupId>org.databunker</groupId>
     <artifactId>databunkerpro-java</artifactId>
-    <version>1.1.1-SNAPSHOT</version>
+    <version>1.2.0-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -163,10 +163,9 @@ public class Quickstart {
         Map<String, Object> listing = api.listUserFiles("email", "john@javatest.com", "kyc", null);
         System.out.println("Files tagged kyc: " + listing.get("files"));
 
-        // Fetch the file back. Content returns base64-encoded in filedata.
-        Map<String, Object> fetched = api.getFile(
+        // Download the decrypted file content.
+        byte[] bytes = api.downloadFile(
                 "email", "john@javatest.com", (String) file.get("fileuuid"), null);
-        byte[] bytes = Base64.getDecoder().decode((String) fetched.get("filedata"));
         System.out.println("Decrypted: " + new String(bytes));
 
         // Delete user record.
@@ -200,6 +199,18 @@ docker stop databunkerpro
 > **Demo mode is for evaluation only.** The database is in memory, the wrapping key is a fixed public value, and the root token is the well-known string `DEMO`. Never point it at real personal data. For a real deployment see the [installation guide](https://docs.databunker.org/pro/installation/docker-compose).
 
 ## New Features in Latest Version
+
+### New in 1.2.0
+
+- **Token tags**: `TokenOptions` takes `tags` for `createToken` and `createTokensBulk`.
+  Change them with `addTokenTags`, `deleteTokenTags` and `renameTokenTag`, and list
+  tokens by tag with `bulkListTokensByTag`.
+- **File tags**: `addFileTags`, `deleteFileTags` and `renameFileTag` replace
+  `replaceFileTags`, which the server no longer offers.
+- **File content**: `getFile` returns metadata only; pass `full` to get the content
+  base64-encoded in `filedata`, or use `downloadFile` for the raw bytes. `getFile` can
+  also select a file by `tag`. The `raw` argument is removed.
+- **Tenant header**: raw requests now send `X-Bunker-Tenant` too.
 
 ### New in 1.1.0
 
@@ -305,18 +316,24 @@ FileOptions fileOptions = FileOptions.builder()
 Map<String, Object> created = api.createFile("email", "user@example.com", "passport.pdf", filedata, fileOptions, null);
 String fileuuid = (String) created.get("fileuuid");
 
-// Get a file by uuid
+// Get a file's metadata by uuid
 Map<String, Object> file = api.getFile("email", "user@example.com", fileuuid, null);
 
-// Get a file by name (the newest match is returned)
-Map<String, Object> byName = api.getFile("email", "user@example.com", null, "passport.pdf", false, null);
+// Get a file by name or by tag (the newest match is returned); full adds the base64 content
+Map<String, Object> byName = api.getFile("email", "user@example.com", null, "passport.pdf", null, true, null);
+Map<String, Object> byTag = api.getFile("email", "user@example.com", null, null, "kyc", false, null);
+
+// Download the decrypted content
+byte[] content = api.downloadFile("email", "user@example.com", fileuuid, null);
 
 // List the metadata of a user's files, optionally filtered by a single tag
 Map<String, Object> allFiles = api.listUserFiles("email", "user@example.com", null);
 Map<String, Object> kycFiles = api.listUserFiles("email", "user@example.com", "kyc", null);
 
-// Replace the complete tag set on a file
-api.replaceFileTags("email", "user@example.com", fileuuid, Arrays.asList("kyc", "verified"), null);
+// Add, remove and rename tags
+api.addFileTags("email", "user@example.com", fileuuid, Arrays.asList("verified"), null);
+api.deleteFileTags("email", "user@example.com", fileuuid, Arrays.asList("passport"), null);
+api.renameFileTag("email", "user@example.com", fileuuid, "verified", "approved", null);
 
 // Delete a file
 api.deleteFile("email", "user@example.com", fileuuid, null);
@@ -353,8 +370,19 @@ TokenOptions tokenOptions = TokenOptions.builder()
     .slidingtime("1d")
     .finaltime("10d")
     .unique(true)
+    .tags(Arrays.asList("payments"))
     .build();
 Map<String, Object> token = api.createToken("creditcard", "1234567890", tokenOptions, null);
+String tokenuuid = (String) token.get("tokenuuid");
+
+// Add, remove and rename token tags
+api.addTokenTags(tokenuuid, Arrays.asList("pci"), null);
+api.deleteTokenTags(tokenuuid, Arrays.asList("payments"), null);
+api.renameTokenTag(tokenuuid, "pci", "pci-dss", null);
+
+// List the tokens carrying a tag
+String unlockuuid = (String) api.bulkListUnlock(null).get("unlockuuid");
+Map<String, Object> pciTokens = api.bulkListTokensByTag(unlockuuid, "pci-dss", null);
 
 // Create multiple tokens in bulk
 Map<String, Object>[] tokenRecords = new Map[2];

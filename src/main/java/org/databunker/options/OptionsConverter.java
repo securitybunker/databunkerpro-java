@@ -250,6 +250,9 @@ public class OptionsConverter {
             if (options.getFinaltime() != null) {
                 map.put("finaltime", options.getFinaltime());
             }
+            if (options.getTags() != null) {
+                map.put("tags", options.getTags());
+            }
         }
         return map;
     }

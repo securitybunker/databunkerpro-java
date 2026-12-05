@@ -23,6 +23,7 @@ import java.util.Random;
 import org.databunker.options.BasicOptions;
 import org.databunker.options.FileOptions;
 import org.databunker.options.SharedRecordOptions;
+import org.databunker.options.TokenOptions;
 
 import static org.junit.Assert.*;
 
@@ -147,11 +148,12 @@ public class DatabunkerproApiTest {
         );
         api.createUser(userData, null, null);
 
+        // The test tenant is not the main tenant, and only the main tenant may call this API
         Map<String, Object> result = api.getUserHTMLReport("email", email, null);
         assertNotNull(result);
-        assertEquals("ok", result.get("status"));
-        assertNotNull(result.get("html"));
-        System.out.println("Successfully generated HTML report for user: " + email);
+        assertEquals("error", result.get("status"));
+        assertEquals("Only the main tenant can use this API", result.get("message"));
+        System.out.println("HTML report refused for a non-main tenant, as expected");
     }
 
     // @Test
@@ -301,21 +303,29 @@ public class DatabunkerproApiTest {
         String fileuuid = (String) createResult.get("fileuuid");
         System.out.println("Successfully created file: " + fileuuid);
 
-        // Get the file by uuid and verify the content round-trips
+        // Get the file metadata by uuid; the content comes only with full
         Map<String, Object> getResult = api.getFile("email", email, fileuuid, null);
         assertNotNull(getResult);
         assertEquals("ok", getResult.get("status"));
         assertEquals(filename, getResult.get("filename"));
         assertEquals("text/plain", getResult.get("mimetype"));
-        assertEquals(content, new String(Base64.getDecoder().decode((String) getResult.get("filedata")),
+        assertNull(getResult.get("filedata"));
+        Map<String, Object> fullResult = api.getFile("email", email, fileuuid, null, null, true, null);
+        assertEquals(content, new String(Base64.getDecoder().decode((String) fullResult.get("filedata")),
             StandardCharsets.UTF_8));
         System.out.println("Successfully retrieved file by uuid: " + fileuuid);
 
-        // Get the same file by name
-        Map<String, Object> byName = api.getFile("email", email, null, filename, false, null);
+        // Download the decrypted content
+        byte[] downloaded = api.downloadFile("email", email, fileuuid, null);
+        assertEquals(content, new String(downloaded, StandardCharsets.UTF_8));
+
+        // Get the same file by name and by tag
+        Map<String, Object> byName = api.getFile("email", email, null, filename, null, false, null);
         assertNotNull(byName);
         assertEquals("ok", byName.get("status"));
         assertEquals(fileuuid, byName.get("fileuuid"));
+        Map<String, Object> byTag = api.getFile("email", email, null, null, "kyc", false, null);
+        assertEquals(fileuuid, byTag.get("fileuuid"));
         System.out.println("Successfully retrieved file by name: " + filename);
 
         // List all files of the user
@@ -336,17 +346,20 @@ public class DatabunkerproApiTest {
         assertTrue(((List<Map<String, Object>>) otherTagResult.get("files")).isEmpty());
         System.out.println("Successfully listed user files");
 
-        // Replace the tag set
-        Map<String, Object> retagResult = api.replaceFileTags("email", email, fileuuid,
-            Arrays.asList("kyc", "verified"), null);
-        assertNotNull(retagResult);
-        assertEquals("ok", retagResult.get("status"));
-        List<String> tags = (List<String>) retagResult.get("tags");
-        assertNotNull(tags);
+        // Add, delete and rename tags
+        Map<String, Object> addResult = api.addFileTags("email", email, fileuuid, Arrays.asList("verified"), null);
+        assertEquals("ok", addResult.get("status"));
+        assertTrue(((List<String>) addResult.get("tags")).contains("verified"));
+        Map<String, Object> delResult = api.deleteFileTags("email", email, fileuuid, Arrays.asList("notes"), null);
+        assertEquals("ok", delResult.get("status"));
+        assertFalse(((List<String>) delResult.get("tags")).contains("notes"));
+        Map<String, Object> renameResult = api.renameFileTag("email", email, fileuuid, "verified", "approved", null);
+        assertEquals("ok", renameResult.get("status"));
+        List<String> tags = (List<String>) renameResult.get("tags");
         assertEquals(2, tags.size());
-        assertTrue(tags.contains("verified"));
-        assertFalse(tags.contains("notes"));
-        System.out.println("Successfully replaced file tags: " + tags);
+        assertTrue(tags.contains("kyc"));
+        assertTrue(tags.contains("approved"));
+        System.out.println("Successfully changed file tags: " + tags);
 
         // Delete the file
         Map<String, Object> deleteResult = api.deleteFile("email", email, fileuuid, null);
@@ -355,6 +368,39 @@ public class DatabunkerproApiTest {
         Map<String, Object> afterDelete = api.listUserFiles("email", email, null);
         assertTrue(((List<Map<String, Object>>) afterDelete.get("files")).isEmpty());
         System.out.println("Successfully deleted file: " + fileuuid);
+    }
+
+    @Test
+    public void testTokenTags() throws IOException {
+        System.out.println("\nTesting token tags...");
+        String tag = "hr" + random.nextInt(1000000);
+        TokenOptions options = TokenOptions.builder().tags(Arrays.asList(tag, "pii")).build();
+        Map<String, Object> created = api.createToken("string", "tagged-" + random.nextInt(1000000), options, null);
+        assertEquals("ok", created.get("status"));
+        assertTrue(((List<String>) created.get("tags")).contains(tag));
+        String token = (String) created.get("tokenuuid");
+
+        Map<String, Object> added = api.addTokenTags(token, Arrays.asList("payroll"), null);
+        assertEquals("ok", added.get("status"));
+        assertTrue(((List<String>) added.get("tags")).contains("payroll"));
+        Map<String, Object> deleted = api.deleteTokenTags(token, Arrays.asList("pii"), null);
+        assertEquals("ok", deleted.get("status"));
+        assertFalse(((List<String>) deleted.get("tags")).contains("pii"));
+        Map<String, Object> renamed = api.renameTokenTag(token, "payroll", "salary", null);
+        assertEquals("ok", renamed.get("status"));
+        List<String> tags = (List<String>) renamed.get("tags");
+        assertTrue(tags.contains("salary"));
+        assertFalse(tags.contains("payroll"));
+
+        String unlockuuid = (String) api.bulkListUnlock(null).get("unlockuuid");
+        Map<String, Object> byTag = api.bulkListTokensByTag(unlockuuid, tag, null);
+        assertEquals("ok", byTag.get("status"));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) byTag.get("rows");
+        assertEquals(1, rows.size());
+        assertEquals(token, rows.get(0).get("tokenuuid"));
+
+        api.deleteToken(token, null);
+        System.out.println("Successfully changed token tags: " + tags);
     }
 
     @Test
